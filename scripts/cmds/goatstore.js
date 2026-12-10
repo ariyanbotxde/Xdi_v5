@@ -1,53 +1,218 @@
-"use strict";
+// NirZon's OmegA goatstore 👽
+// api: https://omega-store-owe7.onrender.com
+const fs = require("fs");
+const path = require("path");
+const axios = require("axios");
 
-const fs     = require("fs");
-const path   = require("path");
-const axios  = require("axios");
-const crypto = require("crypto");
+const HARD_FALLBACK_BASE = "https://omega-store-owe7.onrender.com";
+function envOverride() {
+  const v = process.env.STORE_API_BASE;
+  return v && v.startsWith("http") ? v.replace(/\/$/, "") : null;
+}
+let _apiBase = null;
 
-const LOCAL_CFG = (() => {
-  try { return JSON.parse(fs.readFileSync(path.join(process.cwd(), "goatstore_config.json"), "utf8")); }
-  catch (_) { return {}; }
+async function getApiBase() {
+  return envOverride() || HARD_FALLBACK_BASE;
+}
+
+async function storeGet(pathSuffix, config) {
+  const base = await getApiBase();
+  return await axios.get(`${base}${pathSuffix}`, config);
+}
+
+async function storePost(pathSuffix, data, config = {}) {
+  const base = await getApiBase();
+  return await axios.post(`${base}${pathSuffix}`, data, {
+    timeout: 30000,
+    ...config
+  });
+}
+
+async function storePostWithRetry(pathSuffix, data, config = {}, maxAttempts = 3) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await storePost(pathSuffix, data, config);
+    } catch (err) {
+      lastError = err;
+      const status = err.response?.status;
+      const retryable = !status || status === 408 || status === 425 || status === 429 || status >= 500;
+      if (!retryable || attempt === maxAttempts) throw err;
+      await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+    }
+  }
+  throw lastError;
+}
+
+const premium = (function () {
+
+  let state = { adminUid: null, premiumUsers: [], premiumCommands: [], premiumAuthors: [] };
+  let _lastRefresh = 0;
+  const REFRESH_INTERVAL = 1000 * 60 * 5;
+  let _refreshing = null;
+
+  function normUid(uid) { return String(uid == null ? "" : uid).trim(); }
+  function normName(s) { return String(s == null ? "" : s).trim().toLowerCase(); }
+
+  function refresh(force = false) {
+    if (!force && Date.now() - _lastRefresh < REFRESH_INTERVAL) return Promise.resolve(state);
+    if (_refreshing) return _refreshing;
+    _refreshing = (async () => {
+      try {
+        const res = await storeGet(`/miraistore/premium`);
+        if (res.data && !res.data.error) {
+          state = {
+            adminUid: res.data.adminUid || state.adminUid || null,
+            premiumUsers: res.data.premiumUsers || [],
+            premiumCommands: res.data.premiumCommands || [],
+            premiumAuthors: res.data.premiumAuthors || []
+          };
+          _lastRefresh = Date.now();
+        }
+      } catch (_) {
+      } finally {
+        _refreshing = null;
+      }
+      return state;
+    })();
+    return _refreshing;
+  }
+
+  function isAdmin(senderId) { return !!state.adminUid && normUid(senderId) === state.adminUid; }
+
+  function isPremiumUser(senderId) { return state.premiumUsers.some(u => normUid(u) === normUid(senderId)); }
+
+  function isPremiumAuthor(author) { return state.premiumAuthors.some(a => normName(a) === normName(author)); }
+
+  function isPremiumCmd(cmdName, author) {
+    if (cmdName) {
+      if (state.premiumCommands.some(c => normName(c) === normName(cmdName))) return true;
+    }
+    return isPremiumAuthor(author);
+  }
+
+  function isPremiumViewer(senderId) { return isAdmin(senderId) || isPremiumUser(senderId); }
+
+  function isFiltered(cmdName, author, senderId) { return isPremiumCmd(cmdName, author) && !isPremiumViewer(senderId); }
+  function canExecutePremium(senderId) { return isAdmin(senderId) || isPremiumUser(senderId); }
+  function isAdminViewer(senderId) { return isAdmin(senderId); }
+
+  async function mutate(action, value, senderId) {
+    try {
+      const res = await storePost(`/miraistore/premium`, { senderId, action, value });
+      const data = res.data || {};
+      if (Array.isArray(data.premiumUsers)) {
+        state = {
+          adminUid: data.adminUid || state.adminUid || null,
+          premiumUsers: data.premiumUsers,
+          premiumCommands: data.premiumCommands || [],
+          premiumAuthors: data.premiumAuthors || []
+        };
+        _lastRefresh = Date.now();
+      }
+      if (data.error) return { ok: false, error: data.error };
+      return { ok: data.ok !== false };
+    } catch (e) {
+      return { ok: false, error: e.response?.data?.error || "Premium API error." };
+    }
+  }
+
+  async function addPremiumUser(uid, senderId) {
+    const u = normUid(uid);
+    if (!u) return { ok: false, error: "UID required" };
+    if (isAdmin(u)) return { ok: false, error: "Admin is already premium by default" };
+    return mutate("addUser", u, senderId);
+  }
+
+  async function removePremiumUser(uid, senderId) {
+    const u = normUid(uid);
+    if (!u) return { ok: false, error: "UID required" };
+    return mutate("removeUser", u, senderId);
+  }
+
+  async function addPremiumCmd(cmdName, senderId) {
+    const n = normName(cmdName);
+    if (!n) return { ok: false, error: "Command name required" };
+    return mutate("addCommand", n, senderId);
+  }
+
+  async function removePremiumCmd(cmdName, senderId) {
+    const n = normName(cmdName);
+    if (!n) return { ok: false, error: "Command name required" };
+    return mutate("removeCommand", n, senderId);
+  }
+
+  async function addPremiumAuthor(author, senderId) {
+    const a = normName(author);
+    if (!a) return { ok: false, error: "Author name required" };
+    return mutate("addAuthor", a, senderId);
+  }
+
+  async function removePremiumAuthor(author, senderId) {
+    const a = normName(author);
+    if (!a) return { ok: false, error: "Author name required" };
+    return mutate("removeAuthor", a, senderId);
+  }
+
+  function listPremium() {
+    return {
+      adminUid: state.adminUid,
+      premiumUsers: [...state.premiumUsers],
+      premiumCommands: [...state.premiumCommands],
+      premiumAuthors: [...state.premiumAuthors]
+    };
+  }
+
+  refresh(true);
+
+  return {
+    isAdmin,
+    isPremiumUser,
+    isPremiumAuthor,
+    isPremiumCmd,
+    isPremiumViewer,
+    canExecutePremium,
+    isFiltered,
+    isAdminViewer,
+    addPremiumUser,
+    removePremiumUser,
+    addPremiumCmd,
+    removePremiumCmd,
+    addPremiumAuthor,
+    removePremiumAuthor,
+    listPremium,
+    refresh
+  };
 })();
 
-const CONFIG = {
 
-  API_URL: "https://hridoy-api.vercel.app",
-
-  ADMIN_USER: process.env.GOATSTORE_ADMIN_USER || LOCAL_CFG.ADMIN_USER || "",
-  ADMIN_PASS: process.env.GOATSTORE_ADMIN_PASS || LOCAL_CFG.ADMIN_PASS || "",
-
-  UPDATE_CHECK_INTERVAL: 1000 * 60 * 30,
-
-  PASTEBIN_API_KEY: process.env.GOATSTORE_PASTEBIN_KEY || LOCAL_CFG.PASTEBIN_API_KEY || "",
-
-  AUTO_SYNC: true,
-
-  AUTO_SYNC_INTERVAL: 1000 * 60 * 60,
-
-  AUTO_SYNC_WATCH: true,
-
-  CATEGORIES: ["economy", "fun", "moderation", "games", "utility", "ai"],
-
-  MAX_EDITS_PER_MESSAGE: 5,
-};
-
-const RESERVED_NAMES = ["goatstore", "autosync"];
-const GS_PATH = "/api/gs";
-function gsApi(p) { return `${CONFIG.API_URL}${GS_PATH}${p}`; }
-
-const SYNC_CACHE_PATH = path.join(process.cwd(), "goatstore_sync_cache.json");
-const DIR_CACHE_PATH  = path.join(process.cwd(), "goatstore_dircache.json");
-
-const userSeenNoti      = new Map();
-let   _updateCheckCache = null;
-let   _autoupdateInFlight = false;
-
-function isAllowed(senderID) {
-  const adminUIDs = global.GoatBot?.config?.adminBot;
-  if (!Array.isArray(adminUIDs)) return false;
-  return adminUIDs.map(String).includes(String(senderID));
+async function checkAbuseGuard(senderID) {
+  try {
+    const res = await storeGet(`/miraistore/ratelimit/status`, {
+      params: { clientFp: senderID },
+      timeout: 6000
+    });
+    return res.data || { blocked: false };
+  } catch (_) {
+    return { blocked: false };
+  }
 }
+
+function formatDuration(totalSeconds) {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  return `${h}h ${m}m ${s}s`;
+}
+
+const userSeenNoti = new Map();
+const AUTOSYNC_CACHE_PATH = path.join(process.cwd(), "goatstore_sync_cache.json");
+const DIR_CACHE_PATH = path.join(process.cwd(), "goatstore_dircache.json");
+
+let _updateCheckCache = null;
+const UPDATE_CHECK_INTERVAL = 1000 * 60 * 30;
+
+const MAX_EDITS_PER_MESSAGE = 5;
 
 function getPrefix(threadData) {
   try {
@@ -57,58 +222,33 @@ function getPrefix(threadData) {
   return "!";
 }
 
-function loadJson(filePath, fallback = {}) {
-  try { return JSON.parse(fs.readFileSync(filePath, "utf8")); }
-  catch { return fallback; }
+function loadSyncCache() {
+  try { return JSON.parse(fs.readFileSync(AUTOSYNC_CACHE_PATH, "utf8")); }
+  catch { return {}; }
 }
 
-function saveJson(filePath, data) {
-  try { fs.writeFileSync(filePath, JSON.stringify(data, null, 2)); }
+function saveSyncCache(cache) {
+  try { fs.writeFileSync(AUTOSYNC_CACHE_PATH, JSON.stringify(cache, null, 2)); }
   catch (_) {}
 }
 
-const EVENTS_PATTERNS = ["events", "event"];
-const SKIP_DIRS       = new Set(["node_modules", ".git", ".cache", "dist", "build"]);
+let _autoupdateInFlight = false;
 
-let _dirCache = loadJson(DIR_CACHE_PATH, {});
-
-function scanForDir(startDir, patterns, maxDepth = 2) {
-  const queue = [{ dir: startDir, depth: 0 }];
-  while (queue.length) {
-    const { dir, depth } = queue.shift();
-    let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
-    catch (_) { continue; }
-    for (const ent of entries) {
-      if (!ent.isDirectory() || SKIP_DIRS.has(ent.name) || ent.name.startsWith(".")) continue;
-      const full  = path.join(dir, ent.name);
-      if (patterns.includes(ent.name.toLowerCase())) return full;
-      if (depth < maxDepth) queue.push({ dir: full, depth: depth + 1 });
-    }
-  }
-  return null;
+async function stampUploadCode(code) {
+  const apiBase = await getApiBase();
+  return `// code from goatstore\n// api: ${apiBase}\n${code}`;
 }
 
-function getCmdsDir(forceRescan = false) {
-  if (!forceRescan && _dirCache.cmdsDir && fs.existsSync(_dirCache.cmdsDir))
-    return _dirCache.cmdsDir;
-  const dir = __dirname;
-  _dirCache.cmdsDir = dir;
-  saveJson(DIR_CACHE_PATH, _dirCache);
-  return dir;
+function hashContent(content) {
+  let h = 0;
+  for (let i = 0; i < content.length; i++) h = (h * 31 + content.charCodeAt(i)) | 0;
+  return h.toString(16);
 }
 
-function getEventsDir(forceRescan = false) {
-  if (!forceRescan && _dirCache.eventsDir && fs.existsSync(_dirCache.eventsDir))
-    return _dirCache.eventsDir;
-  const parent = path.dirname(getCmdsDir(forceRescan));
-  const dir    = scanForDir(parent, EVENTS_PATTERNS, 2) || path.join(parent, "events");
-  _dirCache.eventsDir = dir;
-  saveJson(DIR_CACHE_PATH, _dirCache);
-  return dir;
+function parseVer(v) {
+  return String(v).split(".").map(n => parseInt(n) || 0);
 }
 
-function parseVer(v) { return String(v).split(".").map(n => parseInt(n) || 0); }
 function cmpVer(a, b) {
   const pa = parseVer(a), pb = parseVer(b);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -118,464 +258,295 @@ function cmpVer(a, b) {
   return 0;
 }
 
-function hashContent(content) {
-  return crypto.createHash("sha1").update(String(content)).digest("hex");
+function extractConfigBlock(src) {
+  const source = String(src || "");
+  const exportMatch = /module\.exports\s*=\s*\{/.exec(source);
+  if (!exportMatch) {
+    const directMatch = /module\.exports\.config\s*=\s*\{/.exec(source);
+    if (!directMatch) return "";
+    return readBalancedObject(source, source.indexOf("{", directMatch.index));
+  }
+  const outer = readBalancedObject(source, source.indexOf("{", exportMatch.index));
+  if (!outer) return "";
+  const body = outer.slice(1, -1);
+  const configMatch = /(?:^|[, \t\r\n])config\s*:\s*\{/.exec(body);
+  if (!configMatch) return "";
+  const braceStart = body.indexOf("{", configMatch.index + configMatch[0].lastIndexOf("{"));
+  return braceStart < 0 ? "" : readBalancedObject(body, braceStart);
+}
+function readBalancedObject(source, start) {
+  if (start < 0 || source[start] !== "{") return "";
+  let depth = 0, quote = null, escaped = false, lineComment = false, blockComment = false;
+  for (let i = start; i < source.length; i++) {
+    const ch = source[i], next = source[i + 1];
+    if (lineComment) { if (ch === "\n") lineComment = false; continue; }
+    if (blockComment) { if (ch === "*" && next === "/") { blockComment = false; i++; } continue; }
+    if (quote) { if (escaped) escaped = false; else if (ch === "\\") escaped = true; else if (ch === quote) quote = null; continue; }
+    if (ch === "/" && next === "/") { lineComment = true; i++; continue; }
+    if (ch === "/" && next === "*") { blockComment = true; i++; continue; }
+    if (ch === '"' || ch === "'" || ch === "\`") { quote = ch; continue; }
+    if (ch === "{") depth++;
+    else if (ch === "}") { depth--; if (depth === 0) return source.slice(start, i + 1); }
+  }
+  return "";
+}
+function readConfigValue(config, key) {
+  if (!config) return "";
+  const escaped = key.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+  const match = config.match(new RegExp("(?:^|[,\s])" + escaped + "\s*:\s*(?:\"([^\"]*)\"|'([^']*)'|\\x60([^\\x60]*)\\x60)"));
+  return String(match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim();
+}
+function extractConfigMetadata(src) {
+  const config = extractConfigBlock(src);
+  return {
+    name: readConfigValue(config, "name"),
+    author: readConfigValue(config, "author") || readConfigValue(config, "credits") || "Unknown",
+    version: readConfigValue(config, "version") || "N/A",
+    category: readConfigValue(config, "category") || "Uncategorized",
+    description: readConfigValue(config, "shortDescription") || readConfigValue(config, "description")
+  };
 }
 
 function detectFramework(code) {
-  const isGoat =
+  const configBlock = extractConfigBlock(code);
+
+  const hasCredits    = /\bcredits\s*:/.test(configBlock);
+  const hasPermission = /\bhasPerm(?:i)?ssion\s*[:(]/i.test(configBlock);
+  if (hasCredits && hasPermission) return "mirai";
+
+  const hasAuthor = /\bauthor\s*:/.test(configBlock);
+  const hasRole   = /\brole\s*:/.test(configBlock);
+  if (hasAuthor && hasRole) return "goat";
+
+  const isGoatStructure =
     /module\.exports\s*=\s*\{/.test(code) &&
-    /onStart\s*[:(]|onChat\s*[:(]|onLoad\s*[:(]/.test(code) &&
-    /\bauthor\s*:/.test(code);
-  return isGoat ? "goat" : "other";
+    /onStart\s*[:(]|onChat\s*[:(]|onLoad\s*[:(]/.test(code);
+  if (isGoatStructure) return "goat";
+
+  const isMiraiStructure =
+    /module\.exports\.config\s*=/.test(code) ||
+    /module\.exports\.run\s*=/.test(code);
+  if (isMiraiStructure) return "mirai";
+
+  return "other";
 }
 
-function extractMeta(code, fallbackName = "unknown", preferLongDesc = false) {
-  const cfgIdx = code.search(/\bconfig\s*[:=]\s*\{/);
-  const scoped = cfgIdx >= 0 ? code.slice(cfgIdx, cfgIdx + 6000) : code;
-  const pick = (key) => {
-    const rx = new RegExp(
-      String.raw`(?:^|[\s,{"'])` + key + String.raw`["']?\s*:\s*(["'\x60])((?:\\.|(?!\1)[^\\\n])*)\1`, "m");
-    return (scoped.match(rx) || code.match(rx) || [])[2];
-  };
-  const rawCat = String(pick("category") || "utility").trim().toLowerCase();
-  return {
-    name:        (pick("name") || fallbackName).trim(),
-    author:      (pick("author") || "Unknown").trim(),
-    version:     (pick("version") || "1.0.0").trim(),
-    category:    rawCat,
-    description: ((preferLongDesc && pick("longDescription")) || pick("shortDescription") || pick("longDescription") || "No description").trim(),
-  };
+
+const EVENTS_NAME_PATTERNS = ["events", "event"];
+const SCAN_SKIP_DIRS = new Set(["node_modules", ".git", ".cache", ".github", "dist", "build"]);
+
+function loadDirCache() {
+  try { return JSON.parse(fs.readFileSync(DIR_CACHE_PATH, "utf8")); }
+  catch { return {}; }
 }
 
-function adminHeaders() {
-  return {
-    "Content-Type": "application/json",
-    "user": CONFIG.ADMIN_USER,
-    "pass": CONFIG.ADMIN_PASS,
-  };
-}
-
-// The backend accepts EITHER the short sequential number (seq: 1, 2, 3...)
-// OR the long Mongo _id for every command/event lookup, install, delete,
-// like and rawlink call. The short number is what users can actually type
-// reliably, so show that everywhere instead of the long hex _id.
-function displayId(cmd) {
-  if (cmd?.seq != null) return String(cmd.seq);
-  return cmd?._id || cmd?.id || "N/A";
-}
-
-async function apiSearch(q = "", category = "", limit = 0, kind = "", author = "") {
-  const params = new URLSearchParams();
-  if (q) params.set("q", q);
-  if (author && !q) params.set("author", author);
-  if (category && category !== "all") params.set("category", category);
-  if (kind) params.set("kind", kind);
-  if (limit) params.set("limit", limit);
-  const res = await axios.get(gsApi(`/commands?${params.toString()}`));
-  return Array.isArray(res.data) ? res.data : [];
-}
-
-async function apiTrending(limit = 10) {
-  const res = await axios.get(gsApi(`/commands/trending?limit=${limit}`));
-  const data = Array.isArray(res.data) ? res.data : [];
-  return data.slice(0, limit);
-}
-
-function cleanId(id) { return encodeURIComponent(String(id).trim().replace(/^#/, "")); }
-
-async function apiGetOne(id) {
-  let res;
-  try {
-    res = await axios.get(gsApi(`/commands/${cleanId(id)}`), { timeout: 15000, validateStatus: () => true });
-  } catch (err) {
-    const e = new Error(err.code === "ECONNABORTED" ? "Request timed out." : (err.message || "Network error."));
-    e.status = 0;
-    throw e;
-  }
-  if (res.status === 404) return null;
-  if (res.status >= 400) {
-    const apiMsg = (res.data && typeof res.data === "object" && res.data.error) || `Store API returned HTTP ${res.status}`;
-    const e = new Error(apiMsg);
-    e.status = res.status;
-    throw e;
-  }
-  const d = res.data;
-  return d && typeof d === "object" && !Array.isArray(d) ? d : null;
-}
-
-async function apiUpload({ name, category, description, author, code, kind, version }) {
-  const headers = { "Content-Type": "application/json" };
-
-  if (RESERVED_NAMES.includes(String(name).toLowerCase()) && CONFIG.ADMIN_USER && CONFIG.ADMIN_PASS) {
-    headers.user = CONFIG.ADMIN_USER;
-    headers.pass = CONFIG.ADMIN_PASS;
-  }
-  const res = await axios.post(
-    gsApi(`/commands`),
-    { name, category, description, author, code, kind, version },
-    { headers, timeout: 30000, validateStatus: () => true }
-  );
-  const data = res.data && typeof res.data === "object" ? res.data : {};
-  const out  = { ...data, _status: res.status, _created: res.status === 201, _duplicate: res.status === 409 && data._duplicate === true };
-  if (res.status >= 400 && !out.error) out.error = `Store API returned HTTP ${res.status}`;
-  return out;
-}
-
-async function apiLike(id, visitorId) {
-  const res = await axios.post(
-    gsApi(`/commands/${cleanId(id)}/like`),
-    { visitor_id: visitorId },
-    { headers: { "Content-Type": "application/json" } }
-  );
-  return res.data;
-}
-
-async function apiDelete(id) {
-  const res = await axios.delete(
-    gsApi(`/commands/${cleanId(id)}`),
-    { headers: adminHeaders() }
-  );
-  return res.data;
-}
-
-async function uploadToPastebin(code, pasteName = "GoatBot Command") {
-  if (!CONFIG.PASTEBIN_API_KEY) return null;
-  try {
-    const params = new URLSearchParams();
-    params.set("api_dev_key",       CONFIG.PASTEBIN_API_KEY);
-    params.set("api_option",        "paste");
-    params.set("api_paste_code",    code);
-    params.set("api_paste_name",    pasteName);
-    params.set("api_paste_format",  "javascript");
-    params.set("api_paste_expire_date", "N");
-    params.set("api_paste_private", "0");
-
-    const res = await axios.post(
-      "https://pastebin.com/api/api_post.php",
-      params.toString(),
-      { headers: { "Content-Type": "application/x-www-form-urlencoded" }, timeout: 10000 }
-    );
-
-    const pasteUrl = (res.data || "").trim();
-    if (!pasteUrl.startsWith("https://pastebin.com/")) return null;
-
-    const pasteKey = pasteUrl.replace("https://pastebin.com/", "");
-    return `https://pastebin.com/raw/${pasteKey}`;
-  } catch (_) {
-    return null;
-  }
-}
-
-async function apiCountInstall(id) {
-  try { await axios.post(gsApi(`/commands/${cleanId(id)}/install`), {}, { timeout: 8000 }); }
+function saveDirCache(cache) {
+  try { fs.writeFileSync(DIR_CACHE_PATH, JSON.stringify(cache, null, 2)); }
   catch (_) {}
 }
 
-async function apiRawLink(id) {
-  try {
-    const res = await axios.post(gsApi(`/commands/${cleanId(id)}/rawlink`), {}, { timeout: 20000 });
-    const u = res.data?.url;
-    return typeof u === "string" && u.startsWith("http") ? u : null;
-  } catch (_) { return null; }
-}
+let _dirCache = loadDirCache();
 
-async function getRawLink(cmd) {
-  if (cmd.pastebin_url) return cmd.pastebin_url;
-  const id = cmd._id || cmd.id;
-  let url = id ? await apiRawLink(id) : null;
-  if (!url && cmd.code && CONFIG.PASTEBIN_API_KEY) {
-    url = await uploadToPastebin(cmd.code, cmd.name || "GoatBot Command");
-    if (url && id) await apiSetPastebin(id, url);
+function scanForDir(startDir, namePatterns, maxDepth = 2) {
+  const queue = [{ dir: startDir, depth: 0 }];
+  while (queue.length) {
+    const { dir, depth } = queue.shift();
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { continue; }
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      if (SCAN_SKIP_DIRS.has(ent.name)) continue;
+      if (ent.name.startsWith(".")) continue;
+      const lower = ent.name.toLowerCase();
+      const full = path.join(dir, ent.name);
+      if (namePatterns.includes(lower)) return full;
+      if (depth < maxDepth) queue.push({ dir: full, depth: depth + 1 });
+    }
   }
-  return url;
+  return null;
 }
 
-async function apiSetPastebin(id, rawUrl) {
-  try {
-    await axios.patch(
-      gsApi(`/commands/${cleanId(id)}/pastebin`),
-      { url: rawUrl },
-      { headers: adminHeaders() }
-    );
-  } catch (_) {}
+function getCmdsDir(forceRescan = false) {
+  if (!forceRescan && _dirCache.cmdsDir && fs.existsSync(_dirCache.cmdsDir)) return _dirCache.cmdsDir;
+  const dir = __dirname;
+  _dirCache.cmdsDir = dir;
+  saveDirCache(_dirCache);
+  return dir;
 }
 
-let _visitorId = null;
-function getVisitorId() {
-  if (_visitorId) return _visitorId;
-  const cachePath = path.join(process.cwd(), "goatstore_visitor.json");
-  const cache     = loadJson(cachePath, {});
-  if (cache.id) { _visitorId = cache.id; return _visitorId; }
-  _visitorId = `bot_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-  saveJson(cachePath, { id: _visitorId });
-  return _visitorId;
+function getEventsDir(forceRescan = false) {
+  if (!forceRescan && _dirCache.eventsDir && fs.existsSync(_dirCache.eventsDir)) return _dirCache.eventsDir;
+  const cmdsDir = getCmdsDir(forceRescan);
+  const parent = path.dirname(cmdsDir);
+  const roots = [...new Set([parent, path.dirname(parent), process.cwd()])];
+  let dir = null;
+  for (const root of roots) {
+    dir = scanForDir(root, EVENTS_NAME_PATTERNS, 3);
+    if (dir) break;
+  }
+  if (!dir) dir = path.join(parent, "events");
+  _dirCache.eventsDir = dir;
+  saveDirCache(_dirCache);
+  return dir;
 }
 
-const FRAMES   = ["◖", "◕", "◔", "◓", "◒", "◑", "◐"];
-const buildBar = (pct) =>
-  "█".repeat(Math.floor(pct / 10)) + "░".repeat(10 - Math.floor(pct / 10));
+function findLocalFile(fileName, kind) {
+  const dirs = kind === "event" ? [getEventsDir()] : [getCmdsDir(), getEventsDir()];
+  for (const dir of dirs) {
+    const direct = path.join(dir, fileName);
+    if (fs.existsSync(direct)) return { filePath: direct, dirs };
+    const withExt = direct.endsWith(".js") ? null : direct + ".js";
+    if (withExt && fs.existsSync(withExt)) return { filePath: withExt, dirs };
+  }
+  return { filePath: null, dirs };
+}
 
-async function animateInstall(api, threadID, name) {
-  const steps = [
-    { label: "Downloading source",   pct: 30,  delay: 600 },
-    { label: "Verifying integrity",  pct: 60,  delay: 900 },
-    { label: "Writing to disk",      pct: 85,  delay: 700 },
-    { label: "Registering command",  pct: 100, delay: 600 },
-  ];
-  const info = await api.sendMessage(
-    `📦 Installing ${name}...\n\n◖ Fetching package info...\n[░░░░░░░░░░] 0%`,
-    threadID
+function relDir(p) {
+  const rel = path.relative(process.cwd(), p);
+  return rel || ".";
+}
+
+function fileNotFoundMsg(fileName, dirs, prefix) {
+  return (
+    `❌ File not found: "${fileName}"\nSearched in:\n` +
+    dirs.map(d => `• ${relDir(d)}`).join("\n") +
+    `\n💡 Wrong location? Check with: ${prefix}gs dirs`
   );
-  for (let i = 0; i < steps.length; i++) {
-    await new Promise(r => setTimeout(r, steps[i].delay));
-    await api.editMessage(
-      `📦 Installing ${name}...\n\n${FRAMES[i]} ${steps[i].label}...\n[${buildBar(steps[i].pct)}] ${steps[i].pct}%`,
-      info.messageID
-    );
-  }
-  return info.messageID;
-}
-
-async function animateUpload(api, threadID, name) {
-  const steps = [
-    { label: "Reading file",              pct: 30,  delay: 500 },
-    { label: "Uploading to store",        pct: 70,  delay: 900 },
-    { label: "Finalizing registration",   pct: 100, delay: 500 },
-  ];
-  const info = await api.sendMessage(
-    `📤 Uploading ${name}...\n\n◖ Preparing upload...\n[░░░░░░░░░░] 0%`,
-    threadID
-  );
-  for (let i = 0; i < steps.length; i++) {
-    await new Promise(r => setTimeout(r, steps[i].delay));
-    await api.editMessage(
-      `📤 Uploading ${name}...\n\n${FRAMES[i]} ${steps[i].label}...\n[${buildBar(steps[i].pct)}] ${steps[i].pct}%`,
-      info.messageID
-    );
-  }
-  return info.messageID;
-}
-
-function autoloadCommand(filePath) {
-  try {
-    delete require.cache[require.resolve(filePath)];
-    const cmd = require(filePath);
-    if (cmd?.config?.name) {
-      const name = cmd.config.name.toLowerCase();
-      global.GoatBot.commands.set(name, cmd);
-      if (Array.isArray(cmd.config.aliases))
-        cmd.config.aliases.forEach(a => global.GoatBot.commands.set(a.toLowerCase(), cmd));
-      if (typeof cmd.onLoad === "function") cmd.onLoad({});
-      return { success: true, name };
-    }
-    return { success: false, reason: "Missing config.name." };
-  } catch (err) {
-    return { success: false, reason: err.message };
-  }
-}
-
-const CAT_ICONS = {
-  economy: "💰", fun: "🎉", moderation: "🛡️",
-  games: "🎮", utility: "🔧", ai: "✨",
-};
-function catBadge(cmd) {
-  const icon = CAT_ICONS[cmd.category] || "📦";
-  return `${icon} ${cmd.category || "uncategorized"}`;
-}
-
-async function doInstall(api, threadID, id, forceKind = null) {
-
-  let cmd = null;
-  try {
-    cmd = await apiGetOne(id);
-  } catch (err) {
-    return api.sendMessage(
-      `❌ Failed to fetch command.\n` +
-      `╭─‣ ID : ${id}\n` +
-      `├‣ Reason : ${err.message}${err.status ? ` (HTTP ${err.status})` : ""}\n` +
-      `╰────────────◊`,
-      threadID
-    );
-  }
-
-  if (!cmd) return api.sendMessage(`❌ Command not found for ID: ${id}`, threadID);
-  if (!cmd.code && !cmd.pastebin_url)
-    return api.sendMessage("❌ Command has no code or Pastebin link stored.", threadID);
-
-  const isEvent = forceKind ? forceKind === "event" : cmd.kind === "event";
-
-  let code = cmd.code || "";
-  if (!code && cmd.pastebin_url) {
-    try {
-      const pbRes = await axios.get(cmd.pastebin_url, { timeout: 10000, responseType: "text" });
-      code = typeof pbRes.data === "string" ? pbRes.data : String(pbRes.data);
-    } catch (_) {
-      return api.sendMessage(
-        `❌ Failed to fetch code from Pastebin.\n` +
-        `╭─‣ URL: ${cmd.pastebin_url}\n╰────────────◊\n` +
-        `💡 Try again or check the Pastebin link.`,
-        threadID
-      );
-    }
-  }
-
-  if (code) {
-    try { new Function(code); }
-    catch (err) { return api.sendMessage(`❌ Syntax error in remote code:\n${err.message}`, threadID); }
-  }
-
-  const displayName = cmd.name || `gs_${id}`;
-  let pid;
-  try { pid = await animateInstall(api, threadID, displayName); } catch (_) {}
-
-  const installDir = isEvent ? getEventsDir() : getCmdsDir();
-
-  const safeName = String(displayName).replace(/[^\w\-. ]+/g, "").trim().replace(/\s+/g, "_").replace(/^\.+/, "") || `gs_${id}`;
-  const fileName = safeName + ".js";
-  const filePath = path.join(installDir, fileName);
-  const locLabel = path.relative(process.cwd(), filePath);
-
-  try {
-    if (path.dirname(path.resolve(filePath)) !== path.resolve(installDir)) throw new Error("Unsafe file name.");
-    if (!fs.existsSync(installDir)) fs.mkdirSync(installDir, { recursive: true });
-
-    if (fs.existsSync(filePath) && fs.readFileSync(filePath, "utf8") !== code)
-      fs.copyFileSync(filePath, filePath + ".bak");
-    fs.writeFileSync(filePath, code, "utf-8");
-  } catch (err) {
-    if (pid) api.unsendMessage(pid).catch(() => {});
-    return api.sendMessage(`❌ Failed to write file:\n${err.message}`, threadID);
-  }
-
-  const load = isEvent ? { success: false } : autoloadCommand(filePath);
-  apiCountInstall(cmd._id || id);
-
-  const msg =
-    `✅ Installed Successfully!\n` +
-    `╭─‣ Name : ${cmd.name || "Unknown"}\n` +
-    `├‣ Author : ${cmd.author || "Unknown"}\n` +
-    `├‣ Category : ${catBadge(cmd)}\n` +
-    `├‣ ID : ${displayId(cmd)}\n` +
-    `├‣ Location : ${locLabel}\n` +
-    `╰────────────◊\n` +
-    (load.success
-      ? `🚀 "${load.name}" is now live! No restart needed.`
-      : isEvent
-      ? `⚠️ Event saved. Restart bot to apply.`
-      : `⚠️ Autoload failed: ${load.reason}`);
-
-  if (pid) {
-    try {
-      await api.editMessage(msg, pid);
-      setTimeout(() => api.unsendMessage(pid).catch(() => {}), 6000);
-    } catch (_) { api.sendMessage(msg, threadID); }
-  } else {
-    api.sendMessage(msg, threadID);
-  }
-}
-
-async function doUpload(api, threadID, filePath, kind = "command") {
-  let code;
-  try { code = fs.readFileSync(filePath, "utf8"); }
-  catch (err) { return api.sendMessage(`❌ Read failed:\n${err.message}`, threadID); }
-
-  try { new Function(code); }
-  catch (err) { return api.sendMessage(`❌ Syntax Error:\n${err.message}`, threadID); }
-
-  const { name, author, description, category, version } = extractMeta(code, path.basename(filePath, ".js"), true);
-
-  let pid;
-  try { pid = await animateUpload(api, threadID, name); } catch (_) {}
-
-  try {
-    const result = await apiUpload({ name, category, description, author, code, kind, version });
-
-    if (result._duplicate) {
-      if (pid) api.unsendMessage(pid).catch(() => {});
-      return api.sendMessage(
-        `⚠️ Command Already Exists!\n` +
-        `╭─‣ Name : ${name}\n` +
-        `├‣ Author : ${author}\n` +
-        `├‣ Version : v${version}\n` +
-        `├‣ ID : ${displayId(result)}\n` +
-        `╰────────────◊\n` +
-        `💡 "${name}" by ${author} v${version} is already in the store. Change the version number to update it.`,
-        threadID
-      );
-    }
-
-    if (result.error) {
-      if (pid) api.unsendMessage(pid).catch(() => {});
-      return api.sendMessage(
-        `⚠️ Upload Failed!\n╭─‣ Name : ${name}\n├‣ Error : ${result.error}\n╰────────────◊`,
-        threadID
-      );
-    }
-
-    const isUpdated = result._updated === true;
-    const newId     = result._id || result.id;
-
-    let rawUrl = result.pastebin_url || null;
-    if (!rawUrl && newId && code) rawUrl = await getRawLink({ ...result, code });
-
-    const sameNameCount = result._sameNameCount || 0;
-
-    let statusLine, footerLine;
-    if (isUpdated) {
-      statusLine = `♻️ Command Updated!`;
-      footerLine = `🔄 "${name}" by ${author} updated to v${version} — old version overwritten.\n📅 Updated: ${new Date().toDateString()}`;
-    } else {
-      statusLine = `✅ Upload Successful!`;
-      footerLine = sameNameCount > 0
-        ? `📌 ${sameNameCount} other command(s) use the name "${name}" (different author) — saved as separate entry.\n📅 Uploaded: ${new Date().toDateString()}`
-        : `📅 Uploaded: ${new Date().toDateString()}`;
-    }
-
-    const msg =
-      `${statusLine}\n` +
-      `╭─‣ Name : ${name}\n` +
-      `├‣ Category : ${catBadge({ category })}\n` +
-      `├‣ Author : ${author}\n` +
-      `├‣ Version : v${version}\n` +
-      `├‣ ID : ${displayId(result) !== "N/A" ? displayId(result) : (newId || "N/A")}\n` +
-      (rawUrl ? `├‣ Raw Link : ${rawUrl}\n` : "") +
-      `╰────────────◊\n` +
-      footerLine;
-
-    if (pid) {
-      try { await api.editMessage(msg, pid); }
-      catch (_) { api.sendMessage(msg, threadID); }
-    } else {
-      api.sendMessage(msg, threadID);
-    }
-  } catch (err) {
-
-    if (pid) api.unsendMessage(pid).catch(() => {});
-    api.sendMessage(
-      `❌ Store API Call Failed!\n├‣ Error : ${err.message || "Unknown error"}\n╰────────────◊\n💡 Check network or store backend.`,
-      threadID
-    );
-  }
 }
 
 async function checkSelfUpdate() {
   const now = Date.now();
-  if (_updateCheckCache && (now - _updateCheckCache.checkedAt) < CONFIG.UPDATE_CHECK_INTERVAL)
+  if (_updateCheckCache && (now - _updateCheckCache.checkedAt) < UPDATE_CHECK_INTERVAL)
     return _updateCheckCache.result;
   try {
-
-    const cmds = await apiSearch("goatstore");
-
-    const myAuthor = String(module.exports.config.author || "").trim().toLowerCase();
-    const match = cmds.find(c =>
-      String(c.name || "").trim().toLowerCase() === "goatstore" &&
-      (c.kind || "command") === "command" &&
-      String(c.author || "").trim().toLowerCase() === myAuthor);
+    const res = await storeGet(`/miraistore/search?q=goatstore&limit=10&framework=goat&kind=command`);
+    const cmds = Array.isArray(res.data?.commands) ? res.data.commands : [];
+    const match =
+      cmds.find(c => c.name?.toLowerCase() === "goatstore" && c.author === module.exports.config.author) ||
+      cmds.find(c => c.name?.toLowerCase() === "goatstore");
     if (!match) { _updateCheckCache = { checkedAt: now, result: null }; return null; }
     const current = module.exports.config.version;
-    const latest  = match.version || "0.0.0";
+    const latest = match.version || "N/A";
     const result = {
-      hasUpdate:      cmpVer(latest, current) > 0,
+      hasUpdate: cmpVer(latest, current) > 0,
       currentVersion: current,
-  
+      latestVersion: latest,
+      latestId: match.id,
+      description: match.description || match.changelog || ""
+    };
+    _updateCheckCache = { checkedAt: now, result };
+    return result;
+  } catch (_) { return null; }
+}
+
+async function getTodayUpdates(senderID = null) {
+  try {
+    const res = await storeGet(`/miraistore/list?limit=50&framework=goat&clientFp=${encodeURIComponent(senderID || "")}`);
+    const today = new Date().toDateString();
+    return (res.data.commands || [])
+      .filter(cmd => new Date(cmd.uploadDate).toDateString() === today)
+      .filter(cmd => premium.isPremiumViewer(senderID) || !premium.isPremiumCmd(cmd.name, cmd.author));
+  } catch (_) { return []; }
+}
+
+async function getTrending(limit = 5) {
+  const parse = d => Array.isArray(d) ? d : (Array.isArray(d?.commands) ? d.commands : null);
+  try {
+    const res = await storeGet(`/miraistore/trending?limit=${limit}`);
+    const list = parse(res.data);
+    if (list) return list.slice(0, limit);
+  } catch (_) {}
+  return null;
+}
+
+async function fetchStoreIndex(kind) {
+  const all = [];
+  const limit = 100;
+  let offset = 0;
+  let total = Infinity;
+  while (offset < total && offset < 5000) {
+    const res = await storeGet(`/miraistore/list?limit=${limit}&offset=${offset}&framework=goat&kind=${kind}`);
+    const rows = Array.isArray(res.data?.commands) ? res.data.commands : [];
+    all.push(...rows);
+    total = Number(res.data?.total) || rows.length;
+    if (!rows.length || rows.length < limit) break;
+    offset += rows.length;
+  }
+  return all;
+}
+
+async function fetchStoreFile(id) {
+  const res = await storeGet(`/miraistore/search?q=${encodeURIComponent(id)}`);
+  const data = res.data;
+  if (!isNaN(id) && data?.rawCode && !Array.isArray(data)) return data;
+  if (Array.isArray(data?.commands)) return data.commands.find(item => String(item.id) === String(id)) || null;
+  return null;
+}
+
+async function runAutoSync(options = {}) {
+  const pullFromStore = options.pullFromStore === true;
+  const log = global.utils?.log || {
+    info: (tag, msg) => console.log(`[${tag}] ${msg}`),
+    warn: (tag, msg) => console.warn(`[${tag}] ${msg}`)
+  };
+  let uploaded = 0, updated = 0, downloaded = 0, skipped = 0, failed = 0, consecutiveErrors = 0;
+  let lastError = "";
+  const folders = [
+    { dir: getCmdsDir(), kind: "command" },
+    { dir: getEventsDir(), kind: "event" }
+  ].filter(f => fs.existsSync(f.dir));
+
+  if (!folders.length) return { uploaded, updated, downloaded, skipped, failed };
+  const cache = loadSyncCache();
+
+  for (const { dir, kind } of folders) {
+    let storeFiles;
+    try {
+      storeFiles = await fetchStoreIndex(kind);
+    } catch (err) {
+      failed++;
+      lastError = err.response?.data?.message || err.message;
+      log.warn("GOATSTORE", `Could not read Store ${kind} index: ${lastError}`);
+      continue;
+    }
+
+    for (const file of fs.readdirSync(dir).filter(f => f.endsWith(".js"))) {
+      const fullPath = path.join(dir, file);
+      const cacheKey = `${kind}:${file}`;
+      let content;
+      try { content = fs.readFileSync(fullPath, "utf8"); }
+      catch (err) { failed++; lastError = err.message; continue; }
+
+      try { new Function(content); }
+      catch (err) { skipped++; log.warn("GOATSTORE", `Skipped invalid local file ${file}: ${err.message}`); continue; }
+      if (detectFramework(content) !== "goat") { skipped++; continue; }
+
+      const localMeta = extractConfigMetadata(content);
+      if (!localMeta.name) { skipped++; log.warn("GOATSTORE", `Skipped ${file}: config.name could not be read.`); continue; }
+      const match = storeFiles.find(item =>
+        String(item.name || "").trim().toLowerCase() === localMeta.name.trim().toLowerCase() &&
+        String(item.author || "Unknown").trim().toLowerCase() === String(localMeta.author || "Unknown").trim().toLowerCase()
+      );
+
+      if (match && cmpVer(match.version || "0", localMeta.version || "0") > 0) {
+        if (!pullFromStore) {
+          skipped++;
+          log.info("GOATSTORE", `Store has newer ${localMeta.name} v${match.version}; local v${localMeta.version} left unchanged (manual sync required).`);
+          continue;
+        }
+        try {
+          const remote = await fetchStoreFile(match.id);
+          if (!remote?.rawCode) throw new Error("Store file source (rawCode) was not returned.");
+          if ((remote.framework && remote.framework !== "goat") || detectFramework(remote.rawCode) !== "goat" || (remote.kind && remote.kind !== kind))
+            throw new Error("Store file type does not match this local folder.");
+          new Function(remote.rawCode);
+          const remoteMeta = extractConfigMetadata(remote.rawCode);
+          if (!remoteMeta.name || remoteMeta.name.toLowerCase() !== localMeta.name.toLowerCase())
+            throw new Error("Downloaded file identity did not match the local file.");
+          if (cmpVer(remoteMeta.version || "0", localMeta.version || "0") <= 0)
+            throw new Error("Downloaded Store version is not newer than the local version.");
+          fs.writeFileSync(fullPath, remote.rawCode, "utf8");
+          cache[cacheKey] = hashContent(remote.rawCode);
+          downloaded++;
+          consecutiveErrors = 0;
+          log.info("GOATSTORE", `Downloaded ${localMeta.n
