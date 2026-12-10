@@ -18,20 +18,20 @@ module.exports = {
   onStart: async function ({ api, event }) {
     const ownerText = 
 `╭─ 👑 Oᴡɴᴇʀ Iɴғᴏ 👑 ─╮
-│ 👤 Nᴀᴍᴇ       : NɪʀZᴏɴ Isʟᴀᴍ
-│ 🧸 Nɪᴄᴋ       : Nɪʀᴏᴏ
+│ 👤 Nᴀᴍᴇ       : ᴀʀɪʏAɴ Isʟᴀᴍ
+│ 🧸 Nɪᴄᴋ       : Aruu
 │ 🎂 Aɢᴇ        : 22+
 │ 💼 Pʀᴏғᴇssɪᴏɴ : Jᴏʙ & Sɪɴɢɪɴɢ
-│ 🏡 Lᴏᴄᴀᴛɪᴏɴ : PɪɴɢɴA, Sᴀʀɪsʜᴀʙᴀʀɪ
+│ 🏡 Lᴏᴄᴀᴛɪᴏɴ : Dhaka keranigonj 
 │.......................
-│ 👑 Nᴀᴍᴇ       : RɪʏA Isʟᴀᴍ
-│ 🧸 Nɪᴄᴋ       : Nɪᴢᴜ
+│ 👑 Nᴀᴍᴇ       : Arnob Isʟᴀᴍ
+│ 🧸 Nɪᴄᴋ       : segsy boy
 │ 🎂 Aɢᴇ        : 17+
 │ 💼 Pʀᴏғᴇssɪᴏɴ : Sɪɴɢɪɴɢ 
-│ 🏡 Lᴏᴄᴀᴛɪᴏɴ   : PɪɴɢɴA, Sᴀʀɪsʜᴀʙᴀʀɪ 
+│ 🏡 Lᴏᴄᴀᴛɪᴏɴ   : Dhaka keranigonj 
 ├─ 🔗 Cᴏɴᴛᴀᴄᴛ ─╮
-│ 📘 facebook : https://www.facebook.com/61561645647195
-│ 💬 Messanger: https://m.me/61561645647195 
+│ 📘 facebook : https://www.facebook.com/100062655705183
+│ 💬 Messanger: https://m.me/100062655705183
 ╰────────────────╯`;
 
     const cacheDir = path.join(__dirname, "cache");
@@ -39,7 +39,7 @@ module.exports = {
 
     if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir);
 
-    const imgLink = "https://i.imgur.com/awrrOff.jpeg";
+    const imgLink = "https://i.imgur.com/fUhySNR.jpeg";
 
     const send = () => {
       api.sendMessage(
