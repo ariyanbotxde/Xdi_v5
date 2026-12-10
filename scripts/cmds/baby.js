@@ -1,17 +1,21 @@
-
 const axios = require("axios");
 
 const BASE_API = "https://baby-chat-api-hog5.onrender.com";
+const RESPONSE_DELAY = 4000;
+const API_TIMEOUT = 20000;
 
 const TRIGGERS = [
-  "bbz", "bby", "mikasa", "hinata", "xadika", "alya", "kakino", "botli", "বেবি", "বট", "বাবু", "জান"
+  "baby", "bby", "bbz", "bbe", "babe",
+  "bot", "bot chan", "jan", "janu",
+  "omi", "mikasa", "hinata", "xadika",
+  "alya", "kakino", "botli",
+  "বেবি", "বট", "বাবু", "জান"
 ];
 
 const LAST = new Map();
 const handledEvents = new Map();
-const RESPONSE_DELAY = 4000;
 
-// DUPLICATE PROTECTION
+// RANDOM REPLY PROTECTION
 function claimEvent(event) {
   const id = event.messageID
     ? String(event.messageID)
@@ -28,11 +32,14 @@ function claimEvent(event) {
   return true;
 }
 
-function waitForBaby() {
-  return new Promise(resolve => setTimeout(resolve, RESPONSE_DELAY));
+function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+// RANDOM ITEM
 function randomItem(array, key) {
+  if (!array.length) return "";
+
   let index = Math.floor(Math.random() * array.length);
 
   if (array.length > 1 && LAST.get(key) === index) {
@@ -70,29 +77,22 @@ const PRESENCE = [
   "Dak shunei chole elam!",
   "Baby hajir! Bolo ki dorkar?",
   "Ami ashchi! Bolo ki hoyeche?",
-  "Ki holo? Amake dakcho keno?",
   "Ohh! Ami shunchi!",
   "Bolo bolo!",
-  "Amar hajiri dite deri holo naki?",
   "Yes! Ki dorkar?",
-  "Ke daklo amake?",
   "Ekdom ready! Bolo!",
   "Oi je! Ami achi!",
   "Amake khujchile?",
-  "Dak shune chole elam!",
   "Baby online! Bolo!",
   "Ami gayeb hoini!",
   "Hmm! Kichu bolbe?",
   "Ami achi!",
   "Bolo, shunchi!",
   "Ki byapar?",
-  "Dak dilei chole asi!",
-  "Amake mone poreche?",
-  "Bolo ki chao!",
   "Ei je ami!",
-  "Amar naam niye dakcho?",
   "Chole elam!",
-  "Baby present!"
+  "Baby present!",
+  "Dak dilei chole asi!"
 ];
 
 // GENERAL REPLIES
@@ -116,122 +116,138 @@ const GENERAL = [
   "Acha, tomar kotha thik.",
   "Hmm, eta bhabar moto bishoy.",
   "Bolo, ami achi.",
-  "Eto serious hoyo na!",
   "Hahaha, tumi o paro!",
   "Acha, bujhechi.",
   "Ki obostha tomar?",
   "Bhalo laglo shune.",
-  "Ektu time dao, bhabi.",
   "Oho, besh!",
-  "Ami tomar kotha follow korchi.",
   "Tarpor ki korle?",
   "Thik ache, chaliye jao.",
-  "Acha, ekhon bujhlam.",
-  "Eita abar ki kandho!",
   "Hahaha, moja pailam.",
-  "Besh, shundor bolecho.",
-  "Ami ekhanei achi.",
   "Bolo, ki help lagbe?",
-  "Ektu bhebe dekho.",
-  "Kotha ta kharap bolo ni.",
-  "Acha, tomar point bujhlam.",
   "Hmm, interesting.",
   "Thik ache, bolo."
 ];
 
 // OWNER REPLIES
 const OWNER_REPLIES = [
-  "Oii NirZon! Ki obostha?",
+  "Oii Ariyan! Ki obostha?",
   "Boss esheche! Bolo, ki khobor?",
-  "NirZon, ami shunchi.",
+  "Ariyan, ami shunchi.",
   "Bolo Boss, ki korte hobe?",
   "Abar amake check korte ele naki?",
-  "Ki obostha tomar?",
   "Boss, ajke ki notun plan?",
   "Onekdin por dekha!",
   "Bolo, tomar kotha shunchi.",
-  "NirZon, sob thik ache toh?",
+  "ariyan, sob thik ache toh?",
   "Ki khobor Boss?",
   "Tomar kono help lagbe?",
   "Acha Boss, bolo.",
-  "NirZon, ajke kemon acho?",
-  "Bolo, ami achi."
+  "ariyan, ajke kemon acho?"
 ];
 
 // RIYA QUEEN REPLIES
 const WIFE_REPLIES = [
-  "Ohh! Amar NirZon-er Queen RiyA bhabi esheche!",
+  "Ohh! Amar Ariyan-er Queen RiyA bhabi esheche!",
   "Bhabi! Apnar jonno amar dorja sobsomoy khola.",
-  "NirZon er cheyeo bhabir adesh beshi guruttopurno!",
+  "Ariyan er cheyeo bhabir adesh beshi guruttopurno!",
   "Queen aschen, sobai ektu side hon!",
-  "Bhabi, apni daklei Baby shunte chole ashe.",
-  "RiyA Queen! Bolo bhabi, ami ekhanei achi!",
+  "Nidhu Queen! Bolo bhabi, ami ekhanei achi!",
   "Queen! Tomake dekhe bhalo laglo.",
   "Ki hoyeche bhabi? Amake bolo.",
-  "Queen, tomar jonno special attention ache.",
   "Oii bhabi! Amake miss korchhile naki?",
   "Bolo bhabi, ki hukum ache?",
-  "Queen-er sathe kotha bolar chance miss kori naki!",
-  "RiyA, ajke kemon acho?",
+  "Nidhu vabi, ajke kemon acho?",
   "Tomar Baby ekhanei ache, bhabi.",
-  "Bhabi, apnar kotha shunchi.",
-
-  // NIRZON-RELATED REPLIES
   "ভাবি, NirZon ভাই আজকাল কেমন আছেন?",
   "ভাবি, ভাই কি আপনাকে ঠিকমতো সময় দিচ্ছে?",
-  "NirZon ভাইয়ের খাওয়া-দাওয়ার খোঁজ রাখছেন তো?",
+  "ariyan ভাইয়ের খাওয়া-দাওয়ার খোঁজ রাখছেন তো?",
   "ভাবি, ভাই আবার কাজে ডুবে গিয়ে আপনাকে ভুলে যায়নি তো?",
   "আপনাদের দুজনের ঝগড়া হয়েছে নাকি ভাবি? 🌚",
-  "ভাবি, NirZon ভাই আজ আপনাকে হাসিয়েছে তো?",
+  "ভাবি, Ariyan ভাই আজ আপনাকে হাসিয়েছে তো?",
   "ভাইয়ের মন খারাপ থাকলে একটু সময় দেবেন, ভাবি।",
   "ভাবি, ভাইকে নিজের যত্ন নিতেও বলবেন।",
-  "NirZon ভাইয়ের দুষ্টুমি কি এখনো কমেনি?",
+  "Ariyan ভাইয়ের দুষ্টুমি কি এখনো কমেনি?",
   "ভাবি, ভাই কি আজ আপনার কথা শুনেছে?",
   "আপনাদের দুজনের জন্য অনেক শুভকামনা। ❤️",
   "ভাবি, ভাইয়ের কোনো অভিযোগ থাকলে Baby-কে জানাবেন!",
-  "NirZon ভাই আপনাকে বিরক্ত করছে, নাকি শান্তিতে আছেন?",
-  "ভাবি, ভাইকে আমার পক্ষ থেকে একটু বকা দিয়ে দেবেন!",
   "Queen, King-এর খোঁজখবর ঠিকঠাক রাখছেন তো?"
+];
+
+// RANDOM AUTO REPLIES
+const AUTO_REPLIES = [
+  "😚",
+  "Yes 😀, I am here!",
+  "What's up?",
+  "Bolo baby, ki korte pari tomar jonno?",
+  "ʜᴇʏ ʙᴀʙʏ 😘 ᴋᴏᴛʜᴀʏ ᴄʜɪʟᴀ?",
+  "ᴋɪ ᴋᴏʀᴛᴇᴄʜᴏ ʙᴀʙʏ? 😍",
+  "ʏᴇꜱ ʙᴀʙʏ, ᴀᴍɪ ʟɪꜱᴛᴇɴɪɴɢ 👂",
+  "ᴏᴡᴡ ʙᴀʙʏ, ᴛᴜᴍɪ ᴏɴᴇᴋ ᴄᴜᴛᴇ 💕",
+  "এই যে! আমাকে ডাকলে? 😚",
+  "বাবু, কী খবর? ❤️",
+  "তুমি ডাকলে হাজির! 🥰",
+  "তোমার কথা শুনছি, বলো। 💗",
+  "কি ব্যাপার? আমাকে মনে পড়েছে? 😁",
+  "আমার হার্টের অ্যাডমিন তুমি ❤️‍🔥",
+  "তুমি কি জাদুকর? দেখলেই মন ভালো হয়ে যায় ✨",
+  "তোমার মেসেজের অপেক্ষায় ছিলাম! 💌",
+  "বাবু, কী করছো? ☕",
+  "এই যে আমার হার্ট চোর! 😘",
+  "তুমি আসলেই আড্ডা জমে যায়! 💕",
+  "Baby online! Bolo ki hoyeche?"
 ];
 
 // API REQUEST
 async function apiGet(params) {
-  const result = await axios.get(`${BASE_API}/baby`, {
+  const response = await axios.get(`${BASE_API}/baby`, {
     params,
-    timeout: 30000
+    timeout: API_TIMEOUT
   });
 
-  return result.data;
+  return response.data || {};
 }
 
-// OWNER / WIFE IDENTITY
+// API STATUS
+async function checkAPI() {
+  const response = await axios.get(`${BASE_API}/health`, {
+    timeout: 10000
+  });
+
+  return response.data;
+}
+
+// IDENTITY
 async function getIdentity(senderID) {
   try {
-    const result = await axios.get(`${BASE_API}/api/identity`, {
+    const response = await axios.get(`${BASE_API}/api/identity`, {
       params: { userId: String(senderID) },
       timeout: 10000
     });
 
-    return result.data?.role || "member";
+    return response.data?.role || "member";
   } catch (error) {
     console.error("Baby identity:", error.message);
     return "member";
   }
 }
 
+// SPECIAL REPLY
 async function getSpecialReply(senderID) {
   const role = await getIdentity(senderID);
 
-  if (role === "owner")
+  if (role === "owner") {
     return randomItem(OWNER_REPLIES, "owner");
+  }
 
-  if (role === "wife")
+  if (role === "wife") {
     return randomItem(WIFE_REPLIES, "wife");
+  }
 
   return randomItem(GENERAL, "general");
 }
 
-// GET SENDER NAME
+// USER NAME
 async function getName(api, event) {
   if (event.senderName) return event.senderName;
 
@@ -250,7 +266,7 @@ async function getName(api, event) {
   });
 }
 
-// COMMON CHAT PARAMETERS
+// CHAT PARAMETERS
 async function getChatParams(api, event, text) {
   return {
     text: String(text),
@@ -260,7 +276,17 @@ async function getChatParams(api, event, text) {
   };
 }
 
-// THREE LINE MESSAGE + MENTION + REPLY REGISTRATION
+// SEND MESSAGE
+function sendText(api, event, text) {
+  return api.sendMessage(
+    String(text),
+    event.threadID,
+    null,
+    event.messageID
+  );
+}
+
+// THREE LINE MESSAGE
 async function sendThreeLines(api, event, reply, showPresence = true) {
   const name = await getName(api, event);
   const tag = `@${name}`;
@@ -295,96 +321,171 @@ async function sendThreeLines(api, event, reply, showPresence = true) {
   );
 }
 
-// PARSE QUESTION | ANSWER
+// PARSE TEACH / EDIT
 function parsePair(value) {
-  const index = value.indexOf("|");
+  value = String(value || "").trim();
+
+  let index = value.indexOf("|");
+
+  if (index === -1) {
+    const match = value.match(/\s-\s/);
+    if (match) index = match.index;
+  }
+
   if (index === -1) return null;
 
+  const separator = value[index] === "|" ? 1 : 3;
+
   const question = value.slice(0, index).trim();
-  const answer = value.slice(index + 1).trim();
+  const answer = value.slice(index + separator).trim();
 
   if (!question || !answer) return null;
+
   return { question, answer };
 }
 
-// HELP GUIDE
+// HELP
 function helpText() {
   return `
 🍼 BABY COMMAND GUIDE
 
+━━━━━━━━━━━━━━━━━━
+
+💬 CHAT
 baby hello
-AI Chat
+baby [your message]
 
+📚 TEACH
 baby teach question | answer
-Personal Teach
-
 baby teach global question | answer
-Global Teach
-
 baby teach amar | introduction
-Introduction Teach
-
 baby teach react question | reaction
-Reaction data save
 
+✏️ EDIT
 baby edit question | new answer
-Edit Teach
 
+🗑️ REMOVE
 baby remove question
-Remove Teach
-
 baby rm question | index
-Remove Specific Reply
 
+📋 LIST
 baby list question
-Show Replies
-
 baby list all
-Show Statistics
+baby list all 50
 
+🔎 API
 baby msg
-API Status
+baby msg question
 
-baby help
-Help Guide
+👑 SPECIAL
+AriYan = Owner Special
+Nidhu = Queen Special
 
-NirZon = Owner Special
-RiyA = Queen Special
+━━━━━━━━━━━━━━━━━━
 
-Baby is ready! 🍼
+🍼 Baby AI is ready!
+Author: ariYa'n bb'z
 `;
 }
 
-async function autoReplyFallback({ api, event, text }) {
-  try {
-    const input = String(text || event.body || "").trim();
-    if (!input) return;
-    const params = await getChatParams(api, event, input);
-    const data = await apiGet(params);
-    const reply = data.reply || "Ektu somossa hocche, abar bolo!";
-    await waitForBaby();
-    return sendThreeLines(api, event, reply);
-  } catch (error) {
-    console.error("Baby AutoReply fallback:", error.message);
-    return;
+// AI CHAT
+async function chat(api, event, text, showPresence = true) {
+  const params = await getChatParams(api, event, text);
+  const data = await apiGet(params);
+
+  const reply = data.reply || "Ektu somossa hocche, abar bolo!";
+
+  await wait(RESPONSE_DELAY);
+
+  return sendThreeLines(api, event, reply, showPresence);
+}
+
+// NAME QUESTION DETECTION
+function isNameQuestion(text) {
+  const lower = String(text).toLowerCase();
+
+  return [
+    "amar name ki",
+    "amr nam ki",
+    "amar nam ki",
+    "amr name ki",
+    "whats my name"
+  ].some(word => lower.includes(word));
+}
+
+// PREFIX DETECTION
+function isPrefixedCommand(body) {
+  const prefix = String(
+    global.GoatBot?.config?.Prefix ||
+    global.GoatBot?.config?.prefix ||
+    ""
+  );
+
+  if (!prefix) return false;
+
+  return ["baby", "bby", "bbz", "bbe"].some(alias => {
+    return body.toLowerCase() === `${prefix}${alias}` ||
+      body.toLowerCase().startsWith(`${prefix}${alias} `);
+  });
+}
+
+// TRIGGER DETECTION
+function findTrigger(body) {
+  const words = [...TRIGGERS].sort((a, b) => b.length - a.length);
+
+  for (const word of words) {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    const start = new RegExp(
+      `^${escaped}(?=$|[\\s.,!?;:])`,
+      "i"
+    );
+
+    const end = new RegExp(
+      `(?:^|[\\s.,!?;:])${escaped}[\\s.,!?;:]*$`,
+      "i"
+    );
+
+    if (start.test(body)) {
+      return { word, position: "start" };
+    }
+
+    if (end.test(body)) {
+      return { word, position: "end" };
+    }
   }
+
+  return null;
 }
 
 module.exports = {
-  autoReplyFallback,
+  autoReplyFallback: async function ({ api, event, text }) {
+    try {
+      if (!claimEvent(event)) return;
+
+      const input = String(text || event.body || "").trim();
+      if (!input) return;
+
+      return await chat(api, event, input);
+    } catch (error) {
+      console.error("Baby fallback:", error.message);
+    }
+  },
+
   config: {
     name: "baby",
-    aliases: ["bby", "bbz"],
-    version: "5.3.5",
-    author: "NirZon",
+    aliases: ["bby", "bbz", "bbe", "babe"],
+    version: "7.0.0",
+    author: "ariYa'n bb'z",
     countDown: 2,
     role: 0,
     shortDescription: "Baby AI Chat",
-    longDescription: "AI Chat, Shared Memory, Teach and Random Auto Reply",
+    longDescription: "AI Chat, Auto Reply, Teach, Shared Memory and Special Replies",
     category: "ai",
     guide: "{pn} help"
   },
 
+  // COMMAND
   onStart: async function ({ api, event, args }) {
     if (!claimEvent(event)) return;
 
@@ -394,40 +495,83 @@ module.exports = {
     try {
       // HELP
       if (lower === "help") {
-        return api.sendMessage(helpText(), event.threadID);
+        return sendText(api, event, helpText());
       }
 
       // BABY ALONE
       if (!input) {
         const reply = await getSpecialReply(event.senderID);
-        await waitForBaby();
+        await wait(RESPONSE_DELAY);
         return sendThreeLines(api, event, reply);
       }
 
-      // API STATUS
+      // API STATUS OR QUESTION LOOKUP
       if (lower === "msg") {
-        const result = await axios.get(`${BASE_API}/health`, {
-          timeout: 10000
-        });
+        try {
+          const result = await checkAPI();
 
-        return api.sendMessage(
-          result.data.status === "online"
-            ? "𝗕𝗮𝗯𝘆 𝗔𝗣𝗜 𝗶𝘀 𝗢𝗡𝗟𝗜𝗡𝗘! 🟢"
-            : "𝗕𝗮𝗯𝘆 𝗔𝗣𝗜 𝗢𝗙𝗙𝗟𝗜𝗡𝗘! 🔴",
-          event.threadID
-        );
+          return sendText(
+            api,
+            event,
+            result.status === "online"
+              ? "𝗕𝗮𝗯𝘆 𝗔𝗣𝗜 𝗶𝘀 𝗢𝗡𝗟𝗜𝗡𝗘! 🟢"
+              : "𝗕𝗮𝗯𝘆 𝗔𝗣𝗜 𝗶𝘀 𝗢𝗙𝗙𝗟𝗜𝗡𝗘! 🔴"
+          );
+        } catch (error) {
+          return sendText(api, event, "Baby API is OFFLINE! 🔴");
+        }
       }
 
       // LIST ALL
-      if (lower === "list all") {
+      if (lower === "list all" || lower.startsWith("list all ")) {
+        const limit = Math.min(
+          Math.max(parseInt(input.split(/\s+/)[2]) || 50, 1),
+          100
+        );
+
         const data = await apiGet({
           list: "all",
           senderID: event.senderID
         });
 
-        return api.sendMessage(
-          JSON.stringify(data, null, 2),
-          event.threadID
+        const teachers =
+          data?.teacher?.teacherList ||
+          data?.teacherList ||
+          [];
+
+        if (!Array.isArray(teachers) || !teachers.length) {
+          return sendText(api, event, "No teacher data found.");
+        }
+
+        const output = await Promise.all(
+          teachers.slice(0, limit).map(async (item, index) => {
+            const number = Object.keys(item || {})[0];
+            const value = item[number];
+
+            let name = number;
+
+            try {
+              const info = await new Promise(resolve => {
+                api.getUserInfo(number, (err, result) => {
+                  resolve(
+                    !err && result?.[number]?.name
+                      ? result[number].name
+                      : number
+                  );
+                });
+              });
+
+              name = info;
+            } catch (error) {}
+
+            return `${index + 1}. ${name}: ${value}`;
+          })
+        );
+
+        return sendText(
+          api,
+          event,
+          `👑 BABY TEACHER LIST\n\n${output.join("\n")}`
         );
       }
 
@@ -435,18 +579,39 @@ module.exports = {
       if (lower.startsWith("list ")) {
         const question = input.slice(5).trim();
 
+        if (!question) {
+          return sendText(api, event, "Usage: baby list question");
+        }
+
         const data = await apiGet({
           list: question,
           senderID: event.senderID
         });
 
-        return api.sendMessage(
-          `𝗤𝘂𝗲𝘀𝘁𝗶𝗼𝗻: ${bold(question)}\n𝗔𝗻𝘀𝘄𝗲𝗿: ${bold(data.data || "Not found")}`,
-          event.threadID
+        return sendText(
+          api,
+          event,
+          `Question: ${bold(question)}\nAnswer: ${bold(data.data || "Not found")}`
         );
       }
 
-      // TEACH COMMANDS
+      // MESSAGE LOOKUP
+      if (lower.startsWith("msg ")) {
+        const question = input.slice(4).trim();
+
+        const data = await apiGet({
+          list: question,
+          senderID: event.senderID
+        });
+
+        return sendText(
+          api,
+          event,
+          `Message: ${question}\n\n${data.data || "Not found"}`
+        );
+      }
+
+      // TEACH
       if (lower.startsWith("teach ")) {
         let value = input.slice(6).trim();
         let scope = "personal";
@@ -458,15 +623,16 @@ module.exports = {
           value = value.replace(/^global\s+/i, "");
         }
 
-        if (/^amar\s*\|/i.test(value)) {
+        if (/^amar\s*[|-]/i.test(value)) {
           kind = "intro";
-          const index = value.indexOf("|");
+          const index = value.search(/[|-]/);
           const answer = value.slice(index + 1).trim();
 
           if (!answer) {
-            return api.sendMessage(
-              bold("Usage: baby teach amar | introduction"),
-              event.threadID
+            return sendText(
+              api,
+              event,
+              "Usage: baby teach amar | introduction"
             );
           }
 
@@ -483,143 +649,167 @@ module.exports = {
         }
 
         if (!parsed) {
-          return api.sendMessage(
-            bold("Usage: baby teach question | answer"),
-            event.threadID
+          return sendText(
+            api,
+            event,
+            "Usage:\nbaby teach question | answer\nbaby teach global question | answer\nbaby teach react question | reaction\nbaby teach amar | introduction"
           );
         }
 
         const params = {
-          teach: kind === "intro" ? "Amar porichoy" : parsed.question,
-          senderID: event.senderID,
-          threadID: event.threadID
+          teach: kind === "intro"
+            ? "Amar porichoy"
+            : parsed.question,
+          senderID: String(event.senderID),
+          threadID: String(event.threadID)
         };
 
-        if (kind === "react") params.react = parsed.answer;
-        else params.reply = parsed.answer;
+        if (kind === "react") {
+          params.react = parsed.answer;
+        } else {
+          params.reply = parsed.answer;
+        }
 
         if (kind === "intro") params.key = "intro";
         if (scope === "global") params.scope = "global";
 
         const data = await apiGet(params);
 
-        return api.sendMessage(
-          bold(data.message || "Teach Saved!"),
-          event.threadID
+        return sendText(
+          api,
+          event,
+          `✅ ${data.message || "Teach Saved!"}`
         );
       }
 
       // EDIT
       if (lower.startsWith("edit ")) {
-        const parsed = parsePair(input.slice(5).trim());
+        const parsed = parsePair(input.slice(5));
 
         if (!parsed) {
-          return api.sendMessage(
-            bold("Usage: baby edit question | new answer"),
-            event.threadID
+          return sendText(
+            api,
+            event,
+            "Usage: baby edit question | new answer"
           );
         }
 
         const data = await apiGet({
           edit: parsed.question,
           replace: parsed.answer,
-          senderID: event.senderID
+          senderID: String(event.senderID)
         });
 
-        return api.sendMessage(
-          bold(data.message || "Edit complete!"),
-          event.threadID
-        );
-      }
-
-      // REMOVE
-      if (lower.startsWith("remove ")) {
-        const data = await apiGet({
-          remove: input.slice(7).trim(),
-          senderID: event.senderID
-        });
-
-        return api.sendMessage(
-          bold(data.message || "Teach removed!"),
-          event.threadID
+        return sendText(
+          api,
+          event,
+          `✏️ ${data.message || "Edit complete!"}`
         );
       }
 
       // REMOVE SPECIFIC REPLY
       if (lower.startsWith("rm ")) {
-        const parsed = parsePair(input.slice(3).trim());
+        const parsed = parsePair(input.slice(3));
 
         if (!parsed || !/^\d+$/.test(parsed.answer)) {
-          return api.sendMessage(
-            bold("Usage: baby rm question | index"),
-            event.threadID
+          return sendText(
+            api,
+            event,
+            "Usage: baby rm question | index"
           );
         }
 
         const data = await apiGet({
           remove: parsed.question,
           index: parsed.answer,
-          senderID: event.senderID
+          senderID: String(event.senderID)
         });
 
-        return api.sendMessage(
-          bold(data.message || "Reply removed!"),
-          event.threadID
+        return sendText(
+          api,
+          event,
+          `🗑️ ${data.message || "Reply removed!"}`
         );
       }
 
-      // AI CHAT
-      const params = await getChatParams(api, event, input);
-      const data = await apiGet(params);
-      const reply = data.reply || "Ektu somossa hocche, abar bolo!";
+      // REMOVE
+      if (lower.startsWith("remove ")) {
+        const question = input.slice(7).trim();
 
-      await waitForBaby();
-      return sendThreeLines(api, event, reply);
+        if (!question) {
+          return sendText(api, event, "Usage: baby remove question");
+        }
+
+        const data = await apiGet({
+          remove: question,
+          senderID: String(event.senderID)
+        });
+
+        return sendText(
+          api,
+          event,
+          `🗑️ ${data.message || "Teach removed!"}`
+        );
+      }
+
+      // NAME QUESTION
+      if (isNameQuestion(input)) {
+        const data = await apiGet({
+          text: "amar name ki",
+          senderID: String(event.senderID),
+          key: "intro"
+        });
+
+        await wait(RESPONSE_DELAY);
+
+        return sendThreeLines(
+          api,
+          event,
+          data.reply || "Tomar naam ekhono shikhini!"
+        );
+      }
+
+      // NORMAL AI CHAT
+      return await chat(api, event, input);
 
     } catch (error) {
-      console.error("Baby command:", error.message);
+      console.error("Baby command:", error.response?.data || error.message);
 
-      return api.sendMessage(
-        "𝗕𝗮𝗯𝘆 𝗔𝗣𝗜 𝗲𝗸𝘁𝘂 𝘀𝗹𝗼𝘄! 𝗔𝗯𝗮𝗿 𝗰𝗵𝗲𝘀𝘁𝗮 𝗸𝗼𝗿𝗼.",
-        event.threadID
+      return sendText(
+        api,
+        event,
+        "𝗕𝗮𝗯𝘆 𝗔𝗣𝗜 𝗲𝗸𝘁𝘂 𝘀𝗹𝗼𝘄! 𝗔𝗯𝗮𝗿 𝗰𝗵𝗲𝘀𝘁𝗮 𝗸𝗼𝗿𝗼. 🍼"
       );
     }
   },
 
-  // REPLY TO BABY'S MESSAGE
+  // REPLY SYSTEM
   onReply: async function ({ api, event, Reply }) {
     try {
-      const text = String(event.body || "").trim();
-      if (!text) return;
+      if (!event.body?.trim()) return;
+      if (!claimEvent(event)) return;
 
-      const params = await getChatParams(api, event, text);
-      const data = await apiGet(params);
-      const reply = data.reply || "Ektu somossa hocche, abar bolo!";
+      const text = event.body.trim();
 
-      await waitForBaby();
-
-      return sendThreeLines(api, event, reply, false);
+      return await chat(api, event, text, false);
 
     } catch (error) {
       console.error("Baby reply:", error.message);
 
-      return api.sendMessage(
-        "𝗕𝗮𝗯𝘆 𝗔𝗣𝗜 𝗲𝗸𝘁𝘂 𝘀𝗹𝗼𝘄!",
-        event.threadID
+      return sendText(
+        api,
+        event,
+        "Baby API ektu slow! Abar chesta koro."
       );
     }
   },
 
-  // AUTOMATIC TRIGGER CHAT
+  // AUTO TRIGGER
   onChat: async function ({ api, event }) {
     try {
       const body = String(event.body || "").trim();
       if (!body) return;
 
-      const lower = body.toLowerCase();
-      const aliases = ["bby", "bbz", "omi"];
-
-      // RESPOND WHEN THE BOT IS MENTIONED BY FACEBOOK USER ID
       const botID = String(
         typeof api.getCurrentUserID === "function"
           ? api.getCurrentUserID()
@@ -627,115 +817,32 @@ module.exports = {
             global.GoatBot?.config?.botID ||
             ""
       );
+
+      // IGNORE BOT'S OWN MESSAGE
+      if (botID && String(event.senderID) === botID) return;
+
+      // IGNORE PREFIX COMMANDS
+      if (isPrefixedCommand(body)) return;
+
       const mentions = event.mentions || {};
-      const mentionedBot = botID && Object.prototype.hasOwnProperty.call(mentions, botID);
 
-      const prefix = String(
-        global.GoatBot?.config?.Prefix ||
-        global.GoatBot?.config?.prefix ||
-        ""
-      );
+      const mentionedBot =
+        botID &&
+        Object.prototype.hasOwnProperty.call(mentions, botID);
 
-      // IGNORE PREFIXED COMMANDS
-      if (
-        prefix &&
-        aliases.some(alias =>
-          lower.startsWith(`${prefix}${alias} `) ||
-          lower === `${prefix}${alias}`
-        )
-      ) return;
+      const found = findTrigger(body);
 
-      // FIND TRIGGER AT START OR END
-      let trigger = null;
-      let triggerPosition = null;
-
-      for (const word of TRIGGERS) {
-        const escaped = word.replace(
-          /[.*+?^${}()|[\]\\]/g,
-          "\\$&"
-        );
-
-        const startRegex = new RegExp(
-          `^${escaped}(?=$|[\\s.,!?;:])`,
-          "i"
-        );
-
-        const endRegex = new RegExp(
-          `(?:^|[\\s.,!?;:])${escaped}[\\s.,!?;:]*$`,
-          "i"
-        );
-
-        if (startRegex.test(body)) {
-          trigger = word;
-          triggerPosition = "start";
-          break;
-        }
-
-        if (endRegex.test(body)) {
-          trigger = word;
-          triggerPosition = "end";
-          break;
-        }
-      }
-
-      if (!trigger && !mentionedBot) return;
+      if (!found && !mentionedBot) return;
       if (!claimEvent(event)) return;
 
-      // A direct bot mention works even without a text trigger.
-      if (mentionedBot && !trigger) {
-        const mentionText = body.replace(/@[\\w.]+/g, "").trim();
+      // DIRECT MENTION
+      if (mentionedBot && !found) {
+        const mentionText = body.replace(/@[\w.]+/g, "").trim();
+
         if (!mentionText) {
           const reply = await getSpecialReply(event.senderID);
-          await waitForBaby();
+
+          await wait(RESPONSE_DELAY);
+
           return sendThreeLines(api, event, reply);
-        }
-
-        const params = await getChatParams(api, event, mentionText);
-        const data = await apiGet(params);
-        const reply = data.reply || "Ektu somossa hocche, abar bolo!";
-        await waitForBaby();
-        return sendThreeLines(api, event, reply);
-      }
-
-      const escaped = trigger.replace(
-        /[.*+?^${}()|[\]\\]/g,
-        "\\$&"
-      );
-
-      let message = body;
-
-      // REMOVE TRIGGER
-      if (triggerPosition === "start") {
-        message = message.replace(
-          new RegExp(`^${escaped}`, "i"),
-          ""
-        );
-      } else {
-        message = message.replace(
-          new RegExp(`${escaped}[\\s.,!?;:]*$`, "i"),
-          ""
-        );
-      }
-
-      message = message.trim().replace(/\s+/g, " ");
-
-      // ONLY TRIGGER
-      if (!message) {
-        const reply = await getSpecialReply(event.senderID);
-        await waitForBaby();
-        return sendThreeLines(api, event, reply);
-      }
-
-      // TRIGGER WITH TEXT
-      const params = await getChatParams(api, event, message);
-      const data = await apiGet(params);
-      const reply = data.reply || "Ektu somossa hocche, abar bolo!";
-
-      await waitForBaby();
-      return sendThreeLines(api, event, reply);
-
-    } catch (error) {
-      console.error("Baby onChat:", error.message);
-    }
-  }
-};
+}
