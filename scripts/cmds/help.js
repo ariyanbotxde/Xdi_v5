@@ -118,7 +118,7 @@ module.exports = {
 
     // Double column alignment
     const makeCommand = cmd =>
-      `⚙ ${fancyFont(cmd.name)}${cmd.locked ? " 🔒" : ""}`;
+      `⚙ ${fancyFont(cmd.name)}${cmd.locked  ? " 🔒" : ""}`;
 
     const figureSpace = "\u2007";
     const columnWidth = 21;
@@ -152,10 +152,10 @@ module.exports = {
 ┃ ✦ 🔒 = Admin Only
 ┃ ✦ 🌐 = Everyone
 ┃ ✦ Use: ${prefix}help [command]
-┃ ✦ Owner: 𝗡𝗜𝗥𝗭𝗢𝗡
+┃ ✦ Owner: ARIYAN Ahmed'z 
 ╰━━━━━━━━━━━━━━━━━━━━━━╯
 
-✦ ━━━━━ 𝗡𝗜𝗥𝗭𝗢𝗡 𝗕𝗢𝗧 ━━━━━ ✦`;
+✦ ━━━━━ ARUU 𝗕𝗢𝗧 ━━━━━ ✦`;
 
     // Random GIF
     const gifURLs = [
