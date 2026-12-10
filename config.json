@@ -12,7 +12,7 @@
   "antiInbox": false,
   "language": "en",
   "notesLanguage": "change language using ISO 639-1 code",
-  "nickNameBot": "~ᥫ᭡ 𝐎ᴍᴇɢ𝐀 💜",
+  "nickNameBot": "~ᥫ—͟͞𝖲𝗂𝗓𝗎𝗄𝖺 —͟͞𝖻𝖻'𝗓🎀✨",
   "prefix": "-",
   "enableTypingIndicator": true,
   "notesTypingIndicator": "true = show 'is typing...' for the humanizer delay before replying | false = reply instantly, no typing shown",
@@ -37,7 +37,7 @@
     "ignoreCommand": []
   },
   "adminBot": [
-    "61596190204257",
+    "100062655705183",
     ""
   ],
   "reactUnsend": {
@@ -46,8 +46,8 @@
     "emojis": [
       "😡",
       "😠",
-      "❌",
-      "🤬"
+      "🖕🏻",
+      "🖕"
     ],
     "notes": "If enable = true, bot will unsend any message reacted with these emojis. If onlyAdmin = true, only adminBot IDs can trigger it."
   },
@@ -168,7 +168,7 @@
     "updatePresence": true,
     "listenTyping": true,
     "logLevel": "error",
-    "selfListen": false,
+    "selfListen": true,
     "selfListenEvent": true,
     "autoMarkDelivery": true,
     "autoReconnect": true,
