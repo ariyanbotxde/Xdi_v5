@@ -80,7 +80,7 @@ module.exports = {
         "⚙️ Bot Prefix: {prefix}\n\n" +
         "✨ Thanks for adding me!\n" +
         "Type {prefix}help to see my commands.\n\n" +
-        "💜 Powered By NirZon"
+        "💜 Powered By ariYa'n bb'z 🎀🕊️"
     }
   },
 
