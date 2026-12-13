@@ -1,60 +1,83 @@
-const fs = require("fs-extra");
-const request = require("request");
-const path = require("path");
+module.exports.config = {
+  name: "owner",
+  version: "1.0.0",
+  author: "Ariyan",
+  countDown: 5,
+  role: 0,
+  shortDescription: "Owner information",
+  longDescription: "Show bot owner information with GIF",
+  category: "info",
+  guide: "{pn}"
+};
 
-module.exports = {
-  config: {
-    name: "owner",
-    version: "2.0.0",
-    author: "NirZon",
-    role: 0,
-    shortDescription: "Owner information with image",
-    category: "Information",
-    guide: {
-      en: "owner"
-    }
-  },
+module.exports.onStart = async function ({ api, event }) {
+  const threadID = event.threadID;
 
-  onStart: async function ({ api, event }) {
-    const ownerText = 
-`╭─ 👑 Oᴡɴᴇʀ Iɴғᴏ 👑 ─╮
-│ 👤 Nᴀᴍᴇ       : ᴀʀɪʏAɴ Isʟᴀᴍ
-│ 🧸 Nɪᴄᴋ       : Aruu
-│ 🎂 Aɢᴇ        : 22+
-│ 💼 Pʀᴏғᴇssɪᴏɴ : Jᴏʙ & Sɪɴɢɪɴɢ
-│ 🏡 Lᴏᴄᴀᴛɪᴏɴ : Dhaka keranigonj 
-│.......................
-│ 👑 Nᴀᴍᴇ       : Arnob Isʟᴀᴍ
-│ 🧸 Nɪᴄᴋ       : segsy boy
-│ 🎂 Aɢᴇ        : 17+
-│ 💼 Pʀᴏғᴇssɪᴏɴ : Sɪɴɢɪɴɢ 
-│ 🏡 Lᴏᴄᴀᴛɪᴏɴ   : Dhaka keranigonj 
-├─ 🔗 Cᴏɴᴛᴀᴄᴛ ─╮
-│ 📘 facebook : https://www.facebook.com/100062655705183
-│ 💬 Messanger: https://m.me/100062655705183
-╰────────────────╯`;
+  const msg = `
+╭━━━『 👑 OWNER INFORMATION 👑 』━━━╮
+
+👑 𝗢𝗪𝗡𝗘𝗥 𝟬𝟭
+━━━━━━━━━━━━━━━━━━
+👤 Name       : Ariyan Islam
+🧸 Nick       : Aruu
+🎂 Age        : 22+
+💼 Profession : Job & Singing
+🏡 Location   : Dhaka, Keraniganj
+
+━━━━━━━━━━━━━━━━━━
+👑 𝗢𝗪𝗡𝗘𝗥 𝟬𝟮
+━━━━━━━━━━━━━━━━━━
+👤 Name       : Arnob Islam
+🧸 Nick       : Segsy Boy
+🎂 Age        : 17+
+💼 Profession : Singing
+🏡 Location   : Dhaka, Keraniganj
+
+━━━━━━━━━━━━━━━━━━
+🔗 𝗖𝗢𝗡𝗧𝗔𝗖𝗧 𝗜𝗡𝗙𝗢
+━━━━━━━━━━━━━━━━━━
+📘 Facebook:
+https://www.facebook.com/100062655705183
+
+💬 Messenger:
+https://m.me/100062655705183
+
+╰━━━━━━━『 🖤 THANK YOU 🖤 』━━━━━━━╯
+`;
+
+  const attachments = [];
+
+  try {
+    const axios = require("axios");
+    const fs = require("fs-extra");
+    const path = require("path");
 
     const cacheDir = path.join(__dirname, "cache");
-    const imgPath = path.join(cacheDir, "owner.jpg");
+    await fs.ensureDir(cacheDir);
 
-    if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir);
+    const gifUrls = [
+      "https://i.imgur.com/xNEqIgV.gif",
+      "https://i.imgur.com/lLHV7xg.gif"
+    ];
 
-    const imgLink = "https://i.imgur.com/fUhySNR.jpeg";
+    for (let i = 0; i < gifUrls.length; i++) {
+      const filePath = path.join(cacheDir, `owner_${i}.gif`);
+      const response = await axios.get(gifUrls[i], {
+        responseType: "arraybuffer",
+        timeout: 20000
+      });
 
-    const send = () => {
-      api.sendMessage(
-        {
-          body: ownerText,
-          attachment: fs.createReadStream(imgPath)
-        },
-        event.threadID,
-        () => fs.unlinkSync(imgPath),
-        event.messageID
-      );
-    };
+      await fs.writeFile(filePath, Buffer.from(response.data));
+      attachments.push(fs.createReadStream(filePath));
+    }
 
-    request(encodeURI(imgLink))
-      .pipe(fs.createWriteStream(imgPath))
-      .on("close", send);
+    return api.sendMessage(
+      { body: msg, attachment: attachments },
+      threadID,
+      event.messageID
+    );
+  } catch (error) {
+    return api.sendMessage(msg, threadID, event.messageID);
   }
 };
+  
