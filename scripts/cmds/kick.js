@@ -1,156 +1,56 @@
-
 module.exports = {
 	config: {
 		name: "kick",
-		version: "1.5.1",
-		author: "NirZon",
-		countDown: 5,
+		version: "1.1.0",
+		author: "ariYa'n bb'z",
+		countDown: 0,
 		role: 1,
 		description: {
-			en: "Kick member out of chat box fixed"
+			vi: "Kick thành viên khỏi box chat",
+			en: "Kick member out of chat box"
 		},
 		category: "box chat",
 		guide: {
-			en: "{pn} @tags or reply to kick"
+			vi: "   {pn} @tags: dùng để kick những người được tag",
+			en: "   {pn} @tags: use to kick members who are tagged"
 		}
 	},
 
 	langs: {
-		en: {
-			needAdmin: "❌ Bot is not admin. Please make the bot an admin first.",
-			checkFailed: "❌ Could not verify bot admin status: %1",
-			noUser: "⚠️ Please mention or reply to a member.",
-			success: "✅ Successfully removed: %1",
-			failed: "❌ Failed to remove %1: %2"
+		vi: {
+			needAdmin: "Vui lòng thêm quản trị viên cho bot trước khi sử dụng tính năng này"
 		},
-		bn: {
-			needAdmin: "❌ Bot admin e nei! Age bot ke admin banan.",
-			checkFailed: "❌ Bot-er admin status check kora jayni: %1",
-			noUser: "⚠️ Kake remove korte chan mention ba reply korun.",
-			success: "✅ Successfully remove kora hoyeche: %1",
-			failed: "❌ Remove kora jayni %1: %2"
+		en: {
+			needAdmin: "Please add admin for bot before using this feature"
 		}
 	},
 
-	onStart: async function ({
-		message,
-		event,
-		threadsData,
-		api,
-		getLang
-	}) {
-		const threadID = event.threadID;
-		const botID = String(api.getCurrentUserID());
-
-		// 1. Fetch live group information
-		let threadInfo;
-
-		try {
-			threadInfo = await api.getThreadInfo(threadID);
-
-			if (!threadInfo || !Array.isArray(threadInfo.adminIDs)) {
-				throw new Error("Invalid admin information received");
+	onStart: async function ({ message, event, args, threadsData, api, getLang }) {
+		const adminIDs = await threadsData.get(event.threadID, "adminIDs");
+		if (!adminIDs.includes(api.getCurrentUserID()))
+			return message.reply(getLang("needAdmin"));
+		async function kickAndCheckError(uid) {
+			try {
+				await api.removeUserFromGroup(uid, event.threadID);
+			}
+			catch (e) {
+				message.reply(getLang("needAdmin"));
+				return "ERROR";
 			}
 		}
-		catch (err) {
-			console.error("[Kick] Admin check error:", err);
-
-			return message.reply(
-				getLang("checkFailed", err.message || "Unknown error")
-			);
-		}
-
-		// 2. Normalize admin IDs
-		const adminIDs = threadInfo.adminIDs
-			.map(admin => {
-				if (typeof admin === "object" && admin !== null) {
-					return String(
-						admin.id ??
-						admin.userID ??
-						admin.uid ??
-						""
-					);
-				}
-
-				return String(admin);
-			})
-			.filter(Boolean);
-
-		console.log("[Kick] Bot ID:", botID);
-		console.log("[Kick] Live Admin IDs:", adminIDs);
-
-		// 3. Stop if bot is not admin
-		if (!adminIDs.includes(botID)) {
-			return message.reply(getLang("needAdmin"));
-		}
-
-		// 4. Get target members
-		let targetIDs = [];
-
-		if (event.messageReply) {
-			targetIDs = [String(event.messageReply.senderID)];
+		if (!args[0]) {
+			if (!event.messageReply)
+				return message.SyntaxError();
+			await kickAndCheckError(event.messageReply.senderID);
 		}
 		else {
-			targetIDs = Object.keys(event.mentions || {});
-		}
-
-		targetIDs = [...new Set(targetIDs)];
-
-		if (!targetIDs.length) {
-			return message.reply(getLang("noUser"));
-		}
-
-		// 5. Remove members
-		let successCount = 0;
-
-		for (const uid of targetIDs) {
-			try {
-				await api.removeUserFromGroup(uid, threadID);
-				successCount++;
-
-				await message.reply(
-					getLang("success", uid)
-				);
-			}
-			catch (err) {
-				console.error(
-					"[Kick] Remove failed:",
-					uid,
-					err
-				);
-
-				await message.reply(
-					getLang(
-						"failed",
-						uid,
-						err.message || "Unknown error"
-					)
-				);
-			}
-		}
-
-		// 6. Refresh group cache after successful removal
-		if (successCount > 0) {
-			try {
-				const freshInfo = await api.getThreadInfo(threadID);
-
-				if (freshInfo) {
-					await threadsData.refreshInfo(
-						threadID,
-						freshInfo
-					);
-				}
-
-				console.log(
-					"[Kick] Thread information refreshed."
-				);
-			}
-			catch (err) {
-				console.error(
-					"[Kick] Refresh failed:",
-					err
-				);
-			}
+			const uids = Object.keys(event.mentions);
+			if (uids.length === 0)
+				return message.SyntaxError();
+			if (await kickAndCheckError(uids.shift()) === "ERROR")
+				return;
+			for (const uid of uids)
+				api.removeUserFromGroup(uid, event.threadID);
 		}
 	}
 };
