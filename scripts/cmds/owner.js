@@ -53,8 +53,7 @@ https://m.me/100062655705183
 `;
 
   const gifUrls = [
-    "https://i.imgur.com/xNEqIgV.gif",
-    "https://i.imgur.com/lLHV7xg.gif"
+    "https://i.imgur.com/E1q93yQ.jpeg",
   ];
 
   const cacheDir = path.join(__dirname, "cache");
